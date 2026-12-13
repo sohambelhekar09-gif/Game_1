@@ -1,0 +1,172 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Last Shift · Press Hall 04</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#060b0e;color:#edf1e8;font:15px/1.55 Consolas,monospace;overflow:hidden}canvas,#shade,main{position:fixed;inset:0;width:100%;height:100%}#shade{pointer-events:none;background:repeating-linear-gradient(transparent 0 3px,#0001 3px 4px),radial-gradient(ellipse,transparent 44%,#020608b0)}main{display:flex;flex-direction:column;justify-content:center;align-items:start;padding:6vw;background:linear-gradient(90deg,#060c10f7,#091015ad 42%,transparent 86%);overflow:auto}small,b{color:#ffb442;letter-spacing:.14em;font-weight:bold}h1{font:1000 clamp(44px,8vw,124px)/.89 Impact,'Arial Black',sans-serif;letter-spacing:-.045em;margin:.23em 0}p{max-width:460px;color:#c2cacc;margin:0 0 24px}button{font:700 16px monospace;letter-spacing:.09em;text-align:left;padding:16px 22px;border:1px solid #869295;background:#081015de;color:white;width:min(305px,84vw);margin:5px 0;cursor:pointer}button:first-of-type,button:hover{background:#ffb442;color:#101316;border-color:#ffb442}button:hover{transform:translateX(5px)}footer{font-size:13px;color:#c1cccf;margin-top:22px}#hud{position:fixed;inset:0;pointer-events:none}header,aside{position:absolute;left:3%;background:#061014df;border-left:4px solid #ffb442;padding:12px 18px;max-width:94%}header{top:4%}aside{bottom:5%}i{position:absolute;left:50%;top:50%;background:white;width:4px;height:4px}[hidden]{display:none!important}@media(max-height:520px){main{justify-content:start;padding:15px}h1{font-size:38px}p,footer{margin:5px 0}}
+</style>
+<canvas></canvas><div id="shade"></div>
+<div id="hud" hidden><header><b>PRESS HALL 04</b> &nbsp; <span id="statusbar"></span></header><i></i><aside><div id="goal"></div><b id="action"></b></aside></div>
+<main><small>■ &nbsp; NIGHT OPERATIONS &nbsp; / &nbsp; 04</small><h1>THE LAST<br>SHIFT</h1><p>Midnight lockdown. Restore hydraulic pressure and cross the transfer lane before the next shift arrives. You have 180 seconds.</p><button id="start">▶ &nbsp; START SHIFT</button><button id="exit">EXIT</button><footer>WASD Move · Mouse / ← → Look · E Operate<br>C CCTV · R Restart · Esc Menu</footer></main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl',{antialias:true}),menu=$('main'),hud=$('#hud');
+if(!gl){$('p').textContent='WebGL is required. Enable hardware acceleration or use another browser.';$('#start').disabled=true;throw Error('No WebGL')}
+const prog=gl.createProgram();
+function shader(type,source){
+ const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ gl.attachShader(prog,s)
+}
+shader(gl.VERTEX_SHADER,`attribute vec3 p,c; uniform vec3 eye,angle;uniform float ratio;
+varying vec3 pos,tint;void main(){
+ pos=p;tint=c;vec3 v=p-eye;
+ float f=dot(v.xy,angle.xy),r=dot(v.xy,vec2(-angle.y,angle.x));
+ float d=f*cos(angle.z)+v.z*sin(angle.z),h=v.z*cos(angle.z)-f*sin(angle.z);
+ gl_Position=vec4(r*min(1.,1.45/ratio),h*min(ratio,1.45),1.002*d-.06,d);
+}`);
+shader(gl.FRAGMENT_SHADER,`precision highp float;
+varying vec3 pos,tint;uniform vec3 eye;uniform float bot,power;
+float noise(vec2 a){return fract(sin(dot(a,vec2(34.71,57.2)))*4567.8);}
+void main(){
+ vec3 p=pos;float grit=noise(floor(vec2(p.x+p.z,p.y+p.z)*90.));
+ vec3 base=tint*(.78+.33*grit);
+ if(abs(p.z)<.001){
+ vec2 q=abs(fract(p.xy/1.5)-.5);
+ base*=1.-.65*step(.495,max(q.x,q.y));
+ base*=.82+.18*noise(floor(p.xy/1.5));
+ }
+ vec3 l=vec3(.16,.21,.24);
+ l+=vec3(.48,.95,1.18)*power/(1.+.18*dot(p-vec3(2.,-2.,2.6),p-vec3(2.,-2.,2.6)));
+ l+=vec3(1.8,.86,.34)/(1.+.44*dot(p-vec3(5.4,3.,2.),p-vec3(5.4,3.,2.)));
+ l+=vec3(2.9,.13,.04)/(1.+.6*dot(p-vec3(10.,bot,1.2),p-vec3(10.,bot,1.2)));
+ l+=vec3(.24,1.,.79)/(1.+.35*dot(p-vec3(15.,0.,2.),p-vec3(15.,0.,2.)));
+ vec3 col=base*l+max(tint-1.,0.);
+ gl_FragColor=vec4(mix(col,vec3(.025,.052,.065),smoothstep(4.,25.,distance(p,eye))*.75),1.);
+}`);
+gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);
+const U=k=>gl.getUniformLocation(prog,k),steel=[.29,.36,.38],black=[.075,.105,.12],gold=[.98,.55,.09],red=[.72,.08,.035],white=[.76,.86,.84];
+let verts=[];
+function box(x,y,z,w,d,h,col=steel,rot=0){
+ const points=Array.from({length:8},(_,i)=>{
+ let a=(i&1?1:-1)*w/2,b=(i&2?1:-1)*d/2;
+ return [x+a*Math.cos(rot)-b*Math.sin(rot),y+b*Math.cos(rot)+a*Math.sin(rot),z+(i&4?1:-1)*h/2]});
+ [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]].forEach(([a,b,c,d],i)=>{
+ const color=col.map(v=>v*[.59,1,.93,.73,1,.8][i]);
+ for(const j of [a,b,c,a,c,d])verts.push(...points[j],...color)
+ })
+}
+box(6.5,0,-.1,20,11,.2);box(6.5,0,4.7,20,11,.2,black);box(-3.1,0,2.3,.2,11,4.6);
+for(let s of [-1,1]){
+ box(6.5,s*5.4,2.3,20,.2,4.6);box(15,s*3.3,2.3,.25,4.2,4.6);
+ box(6,s*1.15,.008,18,.055,.01,gold);
+ for(let i=0;i<4;i++)box(6,s*(2.9+i*.48),4,18,.27,.27,i==1?red:steel);
+ for(let i=-2;i<15;i+=2){
+ box(i,s*5,2.3,.27,.42,4.6,black);box(i,s*5,.8,.3,.46,.58,gold);
+ box(i,s*2.65,4.4,.24,5.3,.34);
+ box(i,s*1.34,.01,.95,.06,.01,white);
+ box(i,s*4.81,2.8,.14,.12,.6,[1.2,1.55,1.57])
+ }
+}
+box(15,0,3.75,.3,2.45,1.9);box(14.8,0,3,.1,1.9,.085,[.28,1.85,1.3]);
+box(16.3,0,1.65,.2,3,3.3,[.45,1.45,1.29]);
+box(1.5,-3.72,1.15,1.5,1,2.3,black);box(1.5,-3.18,1.57,1.28,.1,.75,steel);
+for(let i=-1;i<2;i++){box(1.5+i*.36,-3.1,1.57,.24,.1,.52,black);box(1.5+i*.36,-3.02,1.7,.18,.12,.15,gold)}
+box(5.5,3.85,.75,2.1,1.35,1.5,black);box(5.5,3.1,1,1.85,.18,1.2,gold);
+for(let x of [5.1,5.9]){
+ for(let i=0;i<16;i++){let a=i*Math.PI/8;box(x+.34*Math.cos(a),2.92,1.1+.34*Math.sin(a),.128,.28,.128,steel)}
+ box(x,2.88,1.1,.45,.22,.45,black);box(x,2.72,1.1,.19,.2,.19,white)}
+box(10.3,0,4.24,.65,10.7,.45,black);
+for(let x of [9.7,10.9])for(let y=-5;y<=5;y+=.47)box(x,y,.02,.32,.21,.02,gold,.65);
+const fixedMesh=verts;verts=[];
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+for(let [key,offset] of [['p',0],['c',12]]){let i=gl.getAttribLocation(prog,key);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,offset)}
+
+let x,y,yaw,pitch,time,phase,bot,gear,power,charged,lift,cctv,running=false,ended=false,keys={};
+const intro=$('p').textContent;
+function reset(){
+ x=y=yaw=pitch=time=phase=bot=gear=power=lift=0;
+ charged=cctv=ended=false;keys={}
+}
+reset();
+function play(){
+ if(ended)reset();running=true;menu.hidden=true;hud.hidden=false;
+ try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{}
+}
+function stop(message){
+ running=false;keys={};ended=!!message;document.exitPointerLock?.();
+ menu.hidden=false;hud.hidden=true;$('p').textContent=message||'Shift paused. The clock is stopped.';
+ $('#start').textContent=message?'▶  RESTART SHIFT':'▶  RESUME';
+}
+$('#start').onclick=play;
+$('#exit').onclick=()=>{
+ reset();$('p').textContent='Clocked out. You can close this tab or start another shift.';$('#start').textContent='▶  START SHIFT';
+};
+canvas.onclick=()=>{if(running)play()};
+onblur=()=>{if(running)stop()};
+document.onpointerlockchange=()=>{if(!document.pointerLockElement&&running)stop()};
+onmousemove=e=>{if(running&&!cctv&&document.pointerLockElement){yaw+=e.movementX*.0026;pitch=Math.max(-1,Math.min(1,pitch-e.movementY*.0026))}};
+function station(){return Math.hypot(x-1.5,y+3.1)<1.95?1:Math.hypot(x-5.5,y-2.65)<2?2:0}
+onkeyup=e=>keys[e.code]=false;
+onkeydown=e=>{
+ if(e.repeat)return;
+ if(!running){if(e.code==='Enter'){e.preventDefault();play()}return}
+ keys[e.code]=true;
+ switch(e.code){
+ case 'Escape':case 'KeyM':stop();break;
+ case 'KeyR':reset();break;
+ case 'KeyC':cctv=!cctv;break;
+ case 'KeyE':
+ if(cctv)break;
+ if(station()==1)power=(power+1)%3;
+ if(station()==2&&!charged&&power!==1)gear=(gear+1)%4;
+ break;
+ }
+};
+function clear(a,b){
+ return a>-2.65&&Math.abs(b)<4.65&&(a<14.55||(lift>=2.15&&Math.abs(b)<.9))&&
+ !(Math.abs(a-1.5)<1.1&&b< -2.65&&b> -4.55)&&!(Math.abs(a-5.5)<1.4&&b>2.25)
+}
+function update(dt){
+ time+=dt;
+ if(!cctv){
+ let held=k=>keys[k]?1:0;
+ yaw+=dt*2*(held('ArrowRight')-held('ArrowLeft'));
+ let a=held('KeyW')-held('KeyS'),b=held('KeyD')-held('KeyA'),s=dt*3.1/Math.max(1,Math.hypot(a,b)),
+ dx=(a*Math.cos(yaw)-b*Math.sin(yaw))*s,dy=(a*Math.sin(yaw)+b*Math.cos(yaw))*s;
+ if(clear(x+dx,y))x+=dx;if(clear(x,y+dy))y+=dy;
+ }
+ if(power===1&&gear===2)charged=true;
+ phase+=dt*(power===1?3.2:1.65);bot=4.1*Math.sin(phase);
+ lift=Math.min(2.6,Math.max(0,lift+dt*(charged&&power===2?.85:-.85)));
+ if(Math.abs(x-10.3)<.95&&Math.abs(y-bot)<1.1)return stop('Gantry impact. Cross just after the carriage passes.');
+ if(time>=180)return stop('Shift expired. The factory has sealed the hall.');
+ if(x>15.4)return stop('Clocked out. Your replacement has already clocked in.');
+ $('#statusbar').textContent=['LIGHTS','DRIVE','SHUTTER'][power]+'  /  '+Math.ceil(180-time)+' s   •   M Menu';
+ $('#goal').textContent=cctv?'CAM 04   /   Transfer lane   •   '+(Math.cos(phase)>0?'Moving right':'Moving left'):
+ charged?(power===2?'Cross the striped lane and reach the green exit.':'Return to the left switchboard. Select SHUTTER.'):
+ power===1?'Isolate DRIVE at the left switchboard.':gear===2?'Select DRIVE at the left switchboard.':'Gearbox on the right • Reduce 900 RPM to 300 RPM.';
+ $('#action').textContent=cctv?'C   Return':station()===1?'E   Cycle lights → drive → shutter':station()===2?
+ (charged?'Pressure locked':power===1?'Service locked':'E   Swap gear  /  12T → '+12*(gear+1)+'T  /  '+900/(gear+1)+' RPM'):'WASD   Move    C   CCTV';
+}
+let last=performance.now();
+function frame(now){
+ let dt=Math.min(.08,(now-last)/1000);last=now;
+ if(running)update(dt);
+ let scale=Math.min(1,1600/innerWidth);
+ if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)){
+ canvas.width=innerWidth*scale;canvas.height=innerHeight*scale;gl.viewport(0,0,canvas.width,canvas.height)}
+ gl.clearColor(.02,.035,.05,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniform3fv(U('eye'),cctv?[6.8,0,3.9]:[x,y,1.65]);
+ gl.uniform3fv(U('angle'),cctv?[1,0,-.54]:[Math.cos(yaw),Math.sin(yaw),pitch]);
+ gl.uniform1f(U('ratio'),canvas.width/canvas.height);gl.uniform1f(U('bot'),bot);gl.uniform1f(U('power'),power===0?1.4:.22);
+ verts=fixedMesh.slice();
+ box(15,0,1.4+lift,.24,2.4,2.8,gold);
+ for(let j=0;j<9;j++)box(14.87,0,.14+j*.3+lift,.04,2.4,.03,black);
+ box(10.3,bot,2.12,1,1.22,3.8,red);
+ for(let i=0;i<6;i++)box(10.3,bot,.6+i*.55,1.14,1.35,.18,i===3?gold:black);
+ box(9.76,bot,1.5,.12,.7,.1,[2,.08,.03]);
+ box(1.14+power*.36,-2.93,1.85,.17,.08,.07,[.35,1.7,.92]);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);
+ gl.drawArrays(gl.TRIANGLES,0,verts.length/6);requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame);
+</script></html>
